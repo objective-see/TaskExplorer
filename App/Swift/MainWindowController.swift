@@ -29,6 +29,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.setContentSize(NSSize(width: 620, height: 440))
         window.center()
         return window
     }()
