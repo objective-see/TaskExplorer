@@ -5,14 +5,17 @@
 //  Created by Patrick Wardle on 9/12/26.
 //  Copyright (c) 2026 Objective-See. All rights reserved.
 //
-//  note: sheet listing all (VirusTotal) flagged items; processes & dylibs
+//  note: lists all (VirusTotal) flagged items; processes & dylibs
+//        ...shown in its own window (see MainWindowController), not a sheet: AppKit won't quit while a sheet is up
 
 import SwiftUI
 
 struct FlaggedSheet: View {
 
     @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
+
+    //close
+    private func dismiss() { store.showFlagged = false }
 
     var body: some View {
         VStack(spacing: 0) {

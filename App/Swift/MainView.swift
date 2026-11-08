@@ -56,7 +56,6 @@ struct MainView: View {
         .onChange(of: columns) { _, visibility in store.showAssistant = (visibility != .detailOnly) }
         .onExitCommand { store.clearFilter(); NSApp.keyWindow?.makeFirstResponder(nil) }
         .toolbar { toolbarContent }
-        .sheet(isPresented: $store.showFlagged) { FlaggedSheet() }
         .overlay { statusOverlay }
         .onAppear { columns = store.showAssistant ? .all : .detailOnly }
     }

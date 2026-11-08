@@ -8,6 +8,7 @@
 //  note: hosts the (swift ui) main window; also the app's (main) menu
 
 import AppKit
+import Combine
 import SwiftUI
 
 //main window controller
@@ -18,6 +19,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     //store
     let store = Store.shared
+
+    //flagged items window (shown/hidden via store.showFlagged)
+    private lazy var flaggedWindow: NSWindow = {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: FlaggedSheet().environmentObject(store)))
+        window.styleMask = [.titled, .closable, .resizable]
+        window.title = "Flagged Items"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        return window
+    }()
+    private var flaggedObserver: AnyCancellable?
 
     //init
     init() {
@@ -41,6 +56,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.contentView = NSHostingView(rootView: MainView().environmentObject(store))
         window.center()
 
+        flaggedObserver = store.$showFlagged.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] show in
+            guard let self else { return }
+            show ? flaggedWindow.makeKeyAndOrderFront(nil) : flaggedWindow.orderOut(nil)
+        }
+
         //start mcp server (if enabled)
         #if DEBUG
         //test server (debug builds only; see MCPServer.swift)
@@ -49,6 +69,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    //main window closing (hide flagged window), or flagged window closed via its close button (sync store)
+    func windowWillClose(_ notification: Notification) {
+        if store.showFlagged { store.showFlagged = false }
+    }
 
 }
 
