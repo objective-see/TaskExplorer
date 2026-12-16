@@ -74,7 +74,7 @@ struct AssistantPanel: View {
             VStack(spacing: 6) {
                 if !assistant.isReady, !assistant.isLoading {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: assistant.provider == .apple ? "apple.intelligence" : (assistant.provider == .ollama ? "desktopcomputer" : "key")).foregroundStyle(.secondary)
+                        Image(systemName: assistant.provider == .apple ? "apple.intelligence" : (assistant.provider == .ollama ? "desktopcomputer" : (assistant.provider == .custom ? "server.rack" : "key"))).foregroundStyle(.secondary)
                         //note: no fixedSize(vertical:); it made the window's minimum height balloon when the sidebar was shown
                         Text(assistant.unavailableMessage ?? "\(assistant.provider.label) isn't available.").font(.callout).foregroundStyle(.secondary)
                         switch assistant.provider {
@@ -88,7 +88,7 @@ struct AssistantPanel: View {
                             if assistant.unavailableMessage == Assistant.ollamaNotRunning {
                                 Button("Get Ollama…") { if let url = URL(string: OLLAMA_DOWNLOAD_URL) { NSWorkspace.shared.open(url) } }.controlSize(.small)
                             }
-                        case .claude, .chatGPT:
+                        case .claude, .chatGPT, .custom:
                             Button("Settings…") { (NSApp.delegate as? AppDelegate)?.showPreferences(nil) }.controlSize(.small)
                         }
                     }
@@ -155,9 +155,10 @@ struct AssistantPanel: View {
         case .ollama:
             return "Runs locally via Ollama: no account, no key, and nothing leaves your Mac. \(scope) Pick the model in Settings; it must support tool calling, and bigger models give better answers."
         case .claude, .chatGPT:
-            break
+            return "Uses your own API key (stored in your keychain). \(scope) Whatever it queries (process names, paths, and command lines) is sent to the provider you select."
+        case .custom:
+            return "Uses the custom endpoint configured in Settings (API key stored in your keychain). \(scope) Whatever it queries (process names, paths, and command lines) is sent to that endpoint."
         }
-        return "Uses your own API key (stored in your keychain). \(scope) Whatever it queries (process names, paths, and command lines) is sent to the provider you select."
     }
 
     //send prompt

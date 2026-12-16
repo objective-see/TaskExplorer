@@ -22,7 +22,7 @@ Full details and usage instructions can be found [here](https://objective-see.co
 
 * **Live, via Endpoint Security:** a system extension monitors the system, so processes appear the moment they start, vanish when they exit, and their dylibs, files, and connections are refreshed as they change. No password prompt.
 * **Code signing & VirusTotal:** spot unsigned or ad-hoc signed code, Apple vs. third-party binaries, and (with your own free VirusTotal API key) known malware, shown in red.
-* **Built-in AI assistant:** ask "what's listening on the network?" or "which processes are ad-hoc signed?". It queries TaskExplorer's live data and can drive the UI. Runs on-device via Apple Intelligence, locally via [Ollama](https://ollama.com), or with your own Claude or ChatGPT API key.
+* **Built-in AI assistant:** ask "what's listening on the network?" or "which processes are ad-hoc signed?". It queries TaskExplorer's live data and can drive the UI. Runs on-device via Apple Intelligence, locally via [Ollama](https://ollama.com), with your own Claude or ChatGPT API key, or through any OpenAI- or Anthropic-compatible endpoint you configure in Settings.
 * **Search & filter:** text and `#keyword` filters (`#3rdparty`, `#adhoc`, `#flagged`, `#listening`, `#root`, …); add `#everything` to search dylibs, files, and connections too.
 * **Shared cache dylibs:** dylibs that live in the dyld shared cache, per process or indexed for all.
 * **Export:** save everything as JSON, from the app or the command line.

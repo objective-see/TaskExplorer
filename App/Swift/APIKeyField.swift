@@ -200,6 +200,21 @@ enum APIKeyValidation {
         return await perform(request, provider: "OpenAI").0
     }
 
+    //custom endpoint: list models (OpenAI-compatible: GET /models; Anthropic-compatible: GET /models?limit=1)
+    static func custom(_ key: String, endpoint: String, format: Int) async -> APIKeyCheck {
+        guard let format = CustomProviderFormat(rawValue: format) else { return .invalid("Pick an API format.") }
+        guard let url = CustomProviderSettings.modelsURL(format: format, raw: endpoint) else { return .invalid("Check the endpoint URL.") }
+        var request = URLRequest(url: url)
+        switch format {
+        case .openAI:
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        case .anthropic:
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        }
+        return await perform(request, provider: "Custom endpoint").0
+    }
+
     //virustotal: the key's own user record (also tells the daily quota)
     static func virusTotal(_ key: String) async -> APIKeyCheck {
         guard let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed), let url = URL(string: "https://www.virustotal.com/api/v3/users/\(encoded)") else {

@@ -11,10 +11,78 @@
 import AppKit
 import Foundation
 
+//api format for a custom endpoint (OpenAI Chat Completions or Anthropic Messages compatible)
+enum CustomProviderFormat: Int, CaseIterable, Identifiable {
+    case openAI = 0
+    case anthropic = 1
+
+    var id: Int { rawValue }
+
+    var label: String {
+        switch self {
+        case .openAI: return "OpenAI-compatible"
+        case .anthropic: return "Anthropic-compatible"
+        }
+    }
+
+    //path appended when the user enters a base URL instead of the full endpoint
+    var endpointPath: String {
+        switch self {
+        case .openAI: return "/chat/completions"
+        case .anthropic: return "/messages"
+        }
+    }
+
+    var endpointPlaceholder: String { "https://api.example.com/v1" }
+}
+
+//custom endpoint settings (stored in UserDefaults; key is in the keychain)
+enum CustomProviderSettings {
+
+    static var format: CustomProviderFormat {
+        CustomProviderFormat(rawValue: UserDefaults.standard.object(forKey: PREF_CUSTOM_FORMAT) as? Int ?? 0) ?? .openAI
+    }
+
+    static var endpoint: String {
+        (UserDefaults.standard.string(forKey: PREF_CUSTOM_ENDPOINT) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static var model: String {
+        (UserDefaults.standard.string(forKey: PREF_CUSTOM_MODEL) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    //turn a base URL (https://host/v1) or a full endpoint (.../chat/completions, .../messages) into the URL to POST to
+    static func endpointURL(format: CustomProviderFormat, raw: String) -> URL? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, var components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = components.host, !host.isEmpty else { return nil }
+
+        var path = components.path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        if path.isEmpty { path = "/v1" }
+        if !path.hasSuffix(format.endpointPath) { path += format.endpointPath }
+        components.path = path
+        return components.url
+    }
+
+    //models endpoint (used to check the key), derived from the same URL
+    static func modelsURL(format: CustomProviderFormat, raw: String) -> URL? {
+        guard let endpoint = endpointURL(format: format, raw: raw),
+              var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
+
+        var path = components.path
+        if path.hasSuffix(format.endpointPath) { path.removeLast(format.endpointPath.count) }
+        components.path = path + "/models"
+        if format == .anthropic { components.queryItems = [URLQueryItem(name: "limit", value: "1")] }
+        return components.url
+    }
+}
+
 //provider
 // ->declared in menu order (raw values are what's persisted, so they never change)
 enum AssistantProvider: Int, CaseIterable, Identifiable {
-    case apple = 2, ollama = 3, claude = 0, chatGPT = 1
+    case apple = 2, ollama = 3, claude = 0, chatGPT = 1, custom = 4
     var id: Int { rawValue }
     var label: String {
         switch self {
@@ -22,6 +90,7 @@ enum AssistantProvider: Int, CaseIterable, Identifiable {
         case .ollama: return "Ollama"
         case .claude: return "Claude"
         case .chatGPT: return "ChatGPT"
+        case .custom: return "Custom"
         }
     }
     //keychain service for the API key (nil: no key needed)
@@ -30,6 +99,7 @@ enum AssistantProvider: Int, CaseIterable, Identifiable {
         case .apple, .ollama: return nil
         case .claude: return APIKeyService.anthropic
         case .chatGPT: return APIKeyService.openAI
+        case .custom: return APIKeyService.custom
         }
     }
     //runs on this Mac (nothing sent anywhere)?
@@ -154,10 +224,19 @@ final class Assistant: ObservableObject {
         apply(Assistant.load(provider), provider: provider)
     }
 
+    //custom endpoint configuration
+    private struct CustomConfig: Equatable {
+        var format: CustomProviderFormat
+        var endpoint: URL
+        var model: String
+        var apiKey: String
+    }
+
     //what a load yields
     private struct Loaded {
         var key = ""
         var unavailable: String?
+        var custom: CustomConfig?
     }
 
     //load (any thread): the provider's key, apple intelligence's availability, or ollama's model (its 'key')
@@ -173,6 +252,16 @@ final class Assistant: ObservableObject {
         case .claude, .chatGPT:
             loaded.key = loadKeychainItem(provider.keychainService!)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             loaded.unavailable = loaded.key.isEmpty ? "No \(provider.label) API key." : nil
+        case .custom:
+            let format = CustomProviderSettings.format
+            let rawEndpoint = CustomProviderSettings.endpoint
+            let model = CustomProviderSettings.model
+            let apiKey = loadKeychainItem(APIKeyService.custom)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !rawEndpoint.isEmpty else { loaded.unavailable = "No custom endpoint URL. Set one in Settings."; break }
+            guard let endpoint = CustomProviderSettings.endpointURL(format: format, raw: rawEndpoint) else { loaded.unavailable = "The custom endpoint URL is not valid. Check it in Settings."; break }
+            guard !model.isEmpty else { loaded.unavailable = "No custom model ID. Set one in Settings."; break }
+            loaded.key = "\(format.rawValue)|\(endpoint.absoluteString)|\(model)|\(apiKey)"
+            loaded.custom = CustomConfig(format: format, endpoint: endpoint, model: model, apiKey: apiKey)
         }
         return loaded
     }
@@ -194,6 +283,25 @@ final class Assistant: ObservableObject {
             }
             return
         }
+        //custom endpoint
+        if provider == .custom {
+            guard let config = loaded.custom, isReady else {
+                loadedProvider = provider
+                loadedKey = ""
+                client = nil
+                return
+            }
+            if loaded.key == loadedKey, loadedProvider == provider, client != nil { return }
+            loadedKey = loaded.key
+            loadedProvider = provider
+            switch config.format {
+            case .openAI:
+                client = OpenAIClient(apiKey: config.apiKey, model: config.model, endpoint: config.endpoint, providerName: "Custom endpoint", maxTokensKey: "max_tokens")
+            case .anthropic:
+                client = ClaudeClient(apiKey: config.apiKey, model: config.model, endpoint: config.endpoint, providerName: "Custom endpoint", customEndpoint: true)
+            }
+            return
+        }
         let key = loaded.key
         //unchanged? keep the client (it holds the conversation history)
         if key == loadedKey, loadedProvider == provider, (client != nil) == !key.isEmpty { return }
@@ -204,6 +312,7 @@ final class Assistant: ObservableObject {
         case .ollama: client = key.isEmpty ? nil : OllamaClient(model: key)
         case .claude: client = key.isEmpty ? nil : ClaudeClient(apiKey: key)
         case .chatGPT: client = key.isEmpty ? nil : OpenAIClient(apiKey: key)
+        case .custom: break
         }
     }
 
