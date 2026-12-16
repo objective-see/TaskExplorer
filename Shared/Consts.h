@@ -405,6 +405,7 @@ enum Signer{None, Apple, AppStore, DevID, AdHoc};
 //keychain attributes (services) for the assistant's api keys
 #define ANTHROPIC_API_KEYCHAIN_ATTR @"com.objective-see.taskexplorer.anthropicAPIKey"
 #define OPENAI_API_KEYCHAIN_ATTR @"com.objective-see.taskexplorer.openaiAPIKey"
+#define CUSTOM_API_KEYCHAIN_ATTR @"com.objective-see.taskexplorer.customAPIKey"
 
 //where to get (assistant) api keys
 #define ANTHROPIC_API_KEY_URL @"https://console.anthropic.com/settings/keys"
@@ -493,11 +494,16 @@ enum Signer{None, Apple, AppStore, DevID, AdHoc};
 //mcp server (default) port
 #define MCP_DEFAULT_PORT 7373
 
-//assistant provider (0: claude, 1: chatgpt, 2: apple intelligence, 3: ollama)
+//assistant provider (0: claude, 1: chatgpt, 2: apple intelligence, 3: ollama, 4: custom endpoint)
 #define PREF_ASSISTANT_PROVIDER @"assistantProvider"
 
 //assistant: ollama model (name, as listed by ollama)
 #define PREF_OLLAMA_MODEL @"ollamaModel"
+
+//assistant: custom endpoint (OpenAI or Anthropic compatible API)
+#define PREF_CUSTOM_ENDPOINT @"assistantCustomEndpoint"
+#define PREF_CUSTOM_MODEL @"assistantCustomModel"
+#define PREF_CUSTOM_FORMAT @"assistantCustomFormat"
 
 //ollama (local server, default port)
 #define OLLAMA_URL @"http://localhost:11434"

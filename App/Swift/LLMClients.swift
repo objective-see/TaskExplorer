@@ -24,13 +24,21 @@ private let maxToolRounds = 24
 @MainActor final class ClaudeClient: LLMClient {
 
     private let apiKey: String
-    private let model = "claude-opus-5"
-    private let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
+    private let model: String
+    private let endpoint: URL
+    private let providerName: String
+    private let customEndpoint: Bool
 
     //conversation history (messages api format)
     private var history: [[String: Any]] = []
 
-    init(apiKey: String) { self.apiKey = apiKey }
+    init(apiKey: String, model: String = "claude-opus-5", endpoint: URL = URL(string: "https://api.anthropic.com/v1/messages")!, providerName: String = "Claude", customEndpoint: Bool = false) {
+        self.apiKey = apiKey
+        self.model = model
+        self.endpoint = endpoint
+        self.providerName = providerName
+        self.customEndpoint = customEndpoint
+    }
 
     func reset() { history = [] }
 
@@ -47,15 +55,22 @@ private let maxToolRounds = 24
         var rounds = 0
         while true {
             do { try _Concurrency.Task.checkCancellation() } catch { history.removeSubrange(checkpoint...); throw error }
-            let body: [String: Any] = ["model": model,
+            let system: Any = customEndpoint ? systemPrompt : [["type": "text", "text": systemPrompt, "cache_control": ["type": "ephemeral"]]]
+            var body: [String: Any] = ["model": model,
                                        "max_tokens": 16000,
-                                       "system": [["type": "text", "text": systemPrompt, "cache_control": ["type": "ephemeral"]]],
+                                       "system": system,
                                        "tools": tools,
-                                       "fallbacks": "default",
                                        "messages": history]
+            var headers: [String: String] = ["anthropic-version": "2023-06-01"]
+            if !apiKey.isEmpty { headers["x-api-key"] = apiKey }
+            //Anthropic-specific extensions (not supported by all compatible gateways)
+            if !customEndpoint {
+                body["fallbacks"] = "default"
+                headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+            }
             let response: [String: Any]
             do {
-                response = try await postJSON(endpoint, headers: ["x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01"], body: body)
+                response = try await postJSON(endpoint, headers: headers, body: body)
             } catch {
                 history.removeSubrange(checkpoint...)
                 throw error
@@ -72,7 +87,7 @@ private let maxToolRounds = 24
 
             if stopReason == "refusal" {
                 let explanation = ((response["stop_details"] as? [String: Any])?["explanation"] as? String) ?? "the request was declined"
-                throw LLMError(message: "Claude declined: \(explanation)")
+                throw LLMError(message: "\(providerName) declined: \(explanation)")
             }
 
             //truncated?
@@ -105,13 +120,21 @@ private let maxToolRounds = 24
 @MainActor final class OpenAIClient: LLMClient {
 
     private let apiKey: String
-    private let model = "gpt-5"
-    private let endpoint = URL(string: "https://api.openai.com/v1/chat/completions")!
+    private let model: String
+    private let endpoint: URL
+    private let providerName: String
+    private let maxTokensKey: String
 
     //conversation history (chat completions format; system message first)
     private var history: [[String: Any]] = []
 
-    init(apiKey: String) { self.apiKey = apiKey }
+    init(apiKey: String, model: String = "gpt-5", endpoint: URL = URL(string: "https://api.openai.com/v1/chat/completions")!, providerName: String = "OpenAI", maxTokensKey: String = "max_completion_tokens") {
+        self.apiKey = apiKey
+        self.model = model
+        self.endpoint = endpoint
+        self.providerName = providerName
+        self.maxTokensKey = maxTokensKey
+    }
 
     func reset() { history = [] }
 
@@ -128,16 +151,18 @@ private let maxToolRounds = 24
         var rounds = 0
         while true {
             do { try _Concurrency.Task.checkCancellation() } catch { history.removeSubrange(checkpoint...); throw error }
-            let body: [String: Any] = ["model": model, "tools": tools, "messages": history, "max_completion_tokens": 16000]
+            let body: [String: Any] = ["model": model, "tools": tools, "messages": history, maxTokensKey: 16000]
+            var headers: [String: String] = [:]
+            if !apiKey.isEmpty { headers["authorization"] = "Bearer \(apiKey)" }
             let response: [String: Any]
             do {
-                response = try await postJSON(endpoint, headers: ["authorization": "Bearer \(apiKey)"], body: body)
+                response = try await postJSON(endpoint, headers: headers, body: body)
             } catch {
                 history.removeSubrange(checkpoint...)
                 throw error
             }
             guard let choice = (response["choices"] as? [[String: Any]])?.first, let message = choice["message"] as? [String: Any] else {
-                throw LLMError(message: "unexpected response from OpenAI")
+                throw LLMError(message: "unexpected response from \(providerName)")
             }
             history.append(message)
             if choice["finish_reason"] as? String == "length" { await onEvent(.text("(response truncated)")) }

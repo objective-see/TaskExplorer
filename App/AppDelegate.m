@@ -610,6 +610,7 @@ bail:
             deleteKeychainItem(VT_API_KEYCHAIN_ATTR);
             deleteKeychainItem(ANTHROPIC_API_KEYCHAIN_ATTR);
             deleteKeychainItem(OPENAI_API_KEYCHAIN_ATTR);
+            deleteKeychainItem(CUSTOM_API_KEYCHAIN_ATTR);
 
             //remove settings
             // ->note: also on the way out (see 'applicationShouldTerminate'), as window state, etc may be saved meanwhile

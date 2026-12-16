@@ -5,7 +5,7 @@
 //  Created by Patrick Wardle on 9/12/26.
 //  Copyright (c) 2026 Objective-See. All rights reserved.
 //
-//  note: preferences; VirusTotal (api key, enable/disable) & assistant (Apple Intelligence status, Ollama model, api keys)
+//  note: preferences; VirusTotal (api key, enable/disable) & assistant (Apple Intelligence status, Ollama model, api keys, custom endpoint)
 //        ...all keys are stored in the keychain
 
 import AppKit
@@ -16,6 +16,7 @@ enum APIKeyService {
     static let virusTotal = VT_API_KEYCHAIN_ATTR
     static let anthropic = ANTHROPIC_API_KEYCHAIN_ATTR
     static let openAI = OPENAI_API_KEYCHAIN_ATTR
+    static let custom = CUSTOM_API_KEYCHAIN_ATTR
 }
 
 //preferences window controller
@@ -56,6 +57,13 @@ struct PreferencesView: View {
 
     //shared cache index
     @State private var indexCache: Bool = getPreferenceBool(PREF_INDEX_CACHE_DYLIBS)
+
+    //custom endpoint
+    @State private var customFormat: Int = UserDefaults.standard.object(forKey: PREF_CUSTOM_FORMAT) as? Int ?? CustomProviderFormat.openAI.rawValue
+    @State private var customEndpoint: String = UserDefaults.standard.string(forKey: PREF_CUSTOM_ENDPOINT) ?? ""
+    @State private var customModel: String = UserDefaults.standard.string(forKey: PREF_CUSTOM_MODEL) ?? ""
+    @State private var customKey: String = loadKeychainItem(APIKeyService.custom) ?? ""
+    @State private var customSaveTask: _Concurrency.Task<Void, Never>?
 
 
     var body: some View {
@@ -123,6 +131,35 @@ struct PreferencesView: View {
                 Text("Apple Intelligence and Ollama run on your Mac (no key; nothing leaves it). To use Claude or ChatGPT instead, add your own API key and pick the provider in the assistant panel. Keys are stored in your keychain and only sent to the provider you select.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            Section("Custom Endpoint") {
+                Picker("API format", selection: $customFormat) {
+                    ForEach(CustomProviderFormat.allCases) { format in Text(format.label).tag(format.rawValue) }
+                }
+                .onChange(of: customFormat) { _, _ in
+                    setPreference(PREF_CUSTOM_FORMAT, customFormat)
+                    scheduleCustomSave()
+                }
+                TextField("Endpoint URL", text: $customEndpoint, prompt: Text(CustomProviderFormat(rawValue: customFormat)?.endpointPlaceholder ?? "https://api.example.com/v1"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .onSubmit { saveCustomSettings() }
+                    .onChange(of: customEndpoint) { _, _ in scheduleCustomSave() }
+                TextField("Model ID", text: $customModel, prompt: Text("model name or ID"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(.body, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .onSubmit { saveCustomSettings() }
+                    .onChange(of: customModel) { _, _ in scheduleCustomSave() }
+                APIKeyField(title: "API key", placeholder: "paste your API key (optional)", key: $customKey, validate: { key in
+                    await APIKeyValidation.custom(key, endpoint: customEndpoint, format: customFormat)
+                }, onSave: { new in
+                    _ = saveKeychainItem(APIKeyService.custom, new)
+                    Assistant.shared.reloadKey()
+                })
+                Text("Use any OpenAI-compatible or Anthropic-compatible API. Enter a base URL like https://api.example.com/v1 or the full /chat/completions or /messages endpoint. The key is optional for endpoints that don't require one and is stored in your keychain.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section("Dylibs") {
                 Toggle("Index dyld shared cache dylibs for all processes", isOn: $indexCache)
                     .onChange(of: indexCache) { _, on in
@@ -143,6 +180,25 @@ struct PreferencesView: View {
                 DispatchQueue.main.async { ollamaModels = models }
             }
         }
+    }
+
+    //save custom endpoint settings (debounced while typing)
+    private func scheduleCustomSave() {
+        customSaveTask?.cancel()
+        customSaveTask = _Concurrency.Task { @MainActor in
+            try? await _Concurrency.Task.sleep(nanoseconds: 400_000_000)
+            guard !_Concurrency.Task.isCancelled else { return }
+            saveCustomSettings()
+        }
+    }
+
+    private func saveCustomSettings() {
+        customSaveTask?.cancel()
+        customSaveTask = nil
+        setPreference(PREF_CUSTOM_FORMAT, customFormat)
+        setPreference(PREF_CUSTOM_ENDPOINT, customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines))
+        setPreference(PREF_CUSTOM_MODEL, customModel.trimmingCharacters(in: .whitespacesAndNewlines))
+        Assistant.shared.reloadKey()
     }
 
     //save virus total prefs
